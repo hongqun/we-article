@@ -43,6 +43,30 @@ export class ConfigurationStore {
       .map(({ id, kind, draft, updatedAt }) => ({ id, kind, name: draft.name, updatedAt }));
     return { accounts, topics: rows.map(row => ({ ...row, sources: JSON.parse(row.sources) })), sessions };
   }
+  // 删除配置时保留文章，并清理指向已删除配置的编辑草稿。
+  delete(kind: "account" | "topic", id: string) {
+    this.db.transaction(() => {
+      if (kind === "account") this.account(id); else this.topic(id);
+      const topicIds = kind === "account"
+        ? (this.db.prepare("SELECT id FROM writing_topics WHERE account_id=?").all(id) as { id: string }[]).map(row => row.id)
+        : [id];
+      for (const topicId of topicIds) {
+        this.db.prepare("UPDATE articles SET topic_id=NULL WHERE topic_id=?").run(topicId);
+        this.db.prepare("DELETE FROM writing_topics WHERE id=?").run(topicId);
+      }
+      if (kind === "account") {
+        this.db.prepare("UPDATE articles SET account_id=NULL WHERE account_id=?").run(id);
+        this.db.prepare("DELETE FROM writing_accounts WHERE id=?").run(id);
+      }
+      const sessions = this.db.prepare("SELECT id,state FROM configuration_sessions").all() as { id: string; state: string }[];
+      for (const row of sessions) {
+        const session = JSON.parse(row.state) as ConfigurationSession;
+        if ((kind === "account" && (session.accountId === id || (session.kind === "account" && session.targetId === id))) ||
+          (session.kind === "topic" && session.targetId && topicIds.includes(session.targetId)))
+          this.db.prepare("DELETE FROM configuration_sessions WHERE id=?").run(row.id);
+      }
+    }).immediate();
+  }
   validateSelection(selection: ArticleSelection) {
     this.context(selection);
     return selection;

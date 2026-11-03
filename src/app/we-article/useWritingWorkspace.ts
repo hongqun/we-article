@@ -41,7 +41,15 @@ export function useWritingWorkspace() {
   }, []);
   const refreshConfiguration = useCallback(async () => {
     const value = await json<WritingConfiguration>("/api/we-article/configuration");
-    if (mounted.current) setConfiguration(value);
+    if (mounted.current) {
+      setConfiguration(value);
+      // 配置删除后同步当前文章和列表中的关联，保留未保存的正文。
+      const clean = <T extends { accountId: string | null; topicId: string | null }>(item: T): T => ({ ...item,
+        accountId: value.accounts.some(account => account.id === item.accountId) ? item.accountId : null,
+        topicId: value.topics.some(topic => topic.id === item.topicId) ? item.topicId : null });
+      setArticle(item => item ? clean(item) : null);
+      setArticles(items => items.map(clean));
+    }
     return value;
   }, []);
 

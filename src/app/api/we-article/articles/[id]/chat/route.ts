@@ -29,8 +29,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
             text => send({ type: "reasoning", text }));
           send({ type: "reply", text: result.reply });
           send({ type: "done", article: result.article });
-        } catch {
-          send({ type: "error", message: "本次生成未完成，已保留原稿与输入。请重新打开当前文章后重试，并检查模型配置。" });
+        } catch (error) {
+          // 记录文章与异常摘要，不把完整模型请求或配置写入日志。
+          console.error("写作生成失败", { articleId: id, aborted: abort.signal.aborted,
+            name: error instanceof Error ? error.name : "UnknownError",
+            message: error instanceof Error ? error.message : "未知异常",
+            cause: error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined });
+          send({ type: "error", message: abort.signal.aborted
+            ? "本次生成已超时或中断，原稿与输入已保留。请稍后重试。"
+            : "模型调用未完成，原稿与输入已保留。请稍后重试；持续失败时请检查模型服务连接。" });
         } finally {
           clearTimeout(timeout);
           request.signal.removeEventListener("abort", disconnect);

@@ -125,6 +125,18 @@ export default function ConfigurationManager({ configuration, initialSession, on
     if (!discardInput()) return;
     await perform(async () => { await persist(); onExtract(currentAccountId); });
   }
+  // 删除前说明关联专题和文章配置的变化。
+  async function remove() {
+    if (!selected || !detail) return;
+    const message = selected.kind === "account"
+      ? `删除账号“${detail.name}”及其所有专题？相关文章会保留，但不再关联这些配置。相关配置草稿也会删除。`
+      : `删除专题“${detail.name}”？相关文章会保留，但不再关联此专题。相关编辑草稿也会删除。`;
+    if (!window.confirm(message)) return;
+    await perform(async () => {
+      await json("/api/we-article/configuration", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(selected) });
+      setSelected(null); await onChanged(); setNotice(`已删除“${detail.name}”。`);
+    });
+  }
 
   return <Modal label="configuration-manager-title" wide onClose={() => void close()}>
     <header className={styles.dialogHeader}><h2 id="configuration-manager-title">账号与专题</h2>
@@ -195,7 +207,7 @@ export default function ConfigurationManager({ configuration, initialSession, on
             onClick={() => void openDetail({ kind: "topic", id: topic.id })}>{topic.name}</button>)}
           <button type="button" disabled={busy} onClick={() => void start("topic", detail.id)}>＋ 新建专题</button>
         </div>}
-        <footer className={styles.dialogActions}><button type="button" disabled={busy} onClick={() => void extract()}>从文章提炼专题</button></footer>
+        <footer className={styles.dialogActions}><button type="button" disabled={busy} onClick={() => void remove()}>删除{selected?.kind === "account" ? "账号" : "专题"}</button><button type="button" disabled={busy} onClick={() => void extract()}>从文章提炼专题</button></footer>
       </section> : <section className={styles.configurationDetail}><h3>为长期写作建立配置</h3><p>用自然语言描述账号，也可以从已有文章提炼专题。</p>
         <div className={styles.dialogActions}><button type="button" disabled={busy} onClick={() => void extract()}>从文章提炼专题</button>
           <button type="button" className={styles.primary} disabled={busy} onClick={() => void start("account", null)}>新建账号</button></div>

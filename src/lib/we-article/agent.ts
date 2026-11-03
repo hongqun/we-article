@@ -1,4 +1,4 @@
-import { createAgent } from "langchain";
+import { createAgent, modelRetryMiddleware } from "langchain";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { Article, Source, WritingAccount, WritingTopic } from "./types";
@@ -98,7 +98,19 @@ export async function runWritingAgent(article: Article, signal: AbortSignal, onS
 账号提供共用要求，专题提供差异；本篇明确要求优先于默认偏好。没有专题时仅使用账号要求。
 ${JSON.stringify({ account: { name: context.account.name, content: context.account.content },
     topic: context.topic ? { name: context.topic.name, content: context.topic.content } : null })}` : "";
-  const agent = createAgent({ model: createWritingModel(settings), tools, systemPrompt: systemPrompt + configuration });
+  const agent = createAgent({
+    model: createWritingModel(settings), tools, systemPrompt: systemPrompt + configuration,
+    // 断连与服务繁忙（503）重试一次，只重发模型调用，不重复已完成的工具。
+    middleware: [modelRetryMiddleware({
+      maxRetries: 1,
+      onFailure: "error",
+      retryOn: error => !signal.aborted && (
+        (error instanceof TypeError && ["terminated", "fetch failed"].includes(error.message)) ||
+        ["APIConnectionError", "APIConnectionTimeoutError"].includes(error.name) ||
+        ("status" in error && error.status === 503)
+      ),
+    })],
+  });
   const tracing = createWritingTracing(settings);
   // 用本轮用户要求区分同一文章的多次追踪，长材料只显示开头。
   const instruction = article.messages.filter(message => message.role === "user").at(-1)?.content.replace(/\s+/g, " ").trim() || "写作助手";
